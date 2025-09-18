@@ -1,0 +1,374 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Todo List — Toolbar, Done & Delete</title>
+<style>
+  :root{
+    --bg:#f4f6f8;
+    --card:#ffffff;
+    --accent:#276ef1;
+    --muted:#6b7280;
+    --danger:#e02424;
+    --success:#16a34a;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+  body{background:linear-gradient(180deg,var(--bg),#eef2f7);display:flex;align-items:center;justify-content:center;padding:28px;}
+  .app{
+    width:780px;
+    max-width:96vw;
+    background:var(--card);
+    border-radius:12px;
+    box-shadow:0 10px 30px rgba(20,30,60,0.08);
+    overflow:hidden;
+    display:flex;
+    flex-direction:column;
+  }
+
+  /* Toolbar */
+  .toolbar{
+    display:flex;
+    gap:8px;
+    padding:12px;
+    align-items:center;
+    border-bottom:1px solid #eef2f5;
+    background:linear-gradient(180deg,#ffffff,#fbfdff);
+  }
+  .toolbar .left, .toolbar .right{display:flex;gap:8px;align-items:center;}
+  .toolbar .spacer{flex:1}
+  button, .btn {
+    background:transparent;
+    border:1px solid #e6eefb;
+    padding:8px 12px;
+    border-radius:8px;
+    cursor:pointer;
+    font-weight:600;
+    color:#123;
+    transition:all .12s ease;
+  }
+  button:hover{transform:translateY(-1px);box-shadow:0 6px 14px rgba(39,110,241,0.06)}
+  .primary{background:var(--accent);color:white;border-color:transparent}
+  .danger{background:transparent;color:var(--danger);border-color:#ffe6e6}
+  .muted{background:transparent;color:var(--muted);border-color:#f0f3f7}
+
+  /* Input row */
+  .input-row{display:flex;gap:8px;padding:14px;border-bottom:1px solid #f0f4f8}
+  .input-row input[type="text"]{
+    flex:1;padding:10px 12px;border-radius:10px;border:1px solid #e6ecf8;font-size:15px;
+  }
+  .input-row .add-btn{min-width:110px}
+
+  /* List area */
+  .list{
+    padding:12px;
+    display:flex;
+    flex-direction:column;
+    gap:8px;
+    max-height:420px;
+    overflow:auto;
+  }
+  .task{
+    display:flex;
+    gap:12px;
+    align-items:center;
+    padding:10px;
+    border-radius:10px;
+    border:1px solid transparent;
+    transition:background .12s, border-color .12s;
+    background:linear-gradient(180deg,#fff,#fbfdff);
+  }
+  .task.selected{border-color:#dfe9ff;background:linear-gradient(180deg,#f7fbff,#fff)}
+  .task .text{
+    flex:1;
+    word-break:break-word;
+    font-size:15px;
+    color:#111827;
+  }
+  .task.done .text{ text-decoration:line-through; color:var(--muted) }
+  .task .meta{display:flex;gap:8px;align-items:center}
+  .task button.delete{
+    background:transparent;border:1px solid #fdecea;color:var(--danger);padding:6px 8px;border-radius:8px;font-weight:600;
+  }
+
+  /* Statusbar */
+  .status{
+    padding:10px 12px;
+    border-top:1px solid #eef2f5;
+    display:flex;align-items:center;gap:12px;background:linear-gradient(180deg,#fff,#fbfdff);
+  }
+  .small{font-size:13px;color:var(--muted)}
+
+  /* responsive */
+  @media (max-width:420px){
+    .app{width:100%}
+    .input-row .add-btn{min-width:80px;font-size:14px}
+  }
+</style>
+</head>
+<body>
+
+<div class="app" role="application" aria-label="Todo App">
+  <div class="toolbar" aria-hidden="false">
+    <div class="left">
+      <button id="btnAdd" class="primary">Add</button>
+      <button id="btnToggleDone" title="Toggle done for selected">Mark Done / Undone</button>
+      <button id="btnDelete" class="danger" title="Delete selected">Delete</button>
+      <button id="btnClearDone" class="muted" title="Clear all completed">Clear Done</button>
+    </div>
+    <div class="spacer" aria-hidden="true"></div>
+    <div class="right">
+      <button id="btnExport" class="muted" title="Export JSON">Export</button>
+      <input id="importFile" type="file" accept="application/json" style="display:none">
+      <button id="btnImport" class="muted" title="Import JSON">Import</button>
+    </div>
+  </div>
+
+  <div class="input-row">
+    <input id="taskInput" type="text" placeholder="Type a task and press Add or Enter" aria-label="New task">
+    <button id="addQuick" class="primary add-btn">Add Task</button>
+  </div>
+
+  <div class="list" id="taskList" role="list" aria-label="Tasks">
+    <!-- tasks injected here -->
+  </div>
+
+  <div class="status">
+    <div class="small" id="statusText">Tasks: 0 | Done: 0</div>
+    <div style="flex:1"></div>
+    <div class="small">Shortcuts: Enter = add · Delete = delete selected · Ctrl+D = toggle done</div>
+  </div>
+</div>
+
+<script>
+/*
+  Todo web app
+  - Toolbar: Add, Mark Done/Undone, Delete, Clear Done, Export, Import
+  - Click a task row to toggle selection (you can select multiple)
+  - Checkbox toggles done
+  - Per-item delete button
+  - Persistence via localStorage ("todo_tasks_v1")
+*/
+(() => {
+  const STORAGE_KEY = "todo_tasks_v1";
+
+  const refs = {
+    taskInput: document.getElementById("taskInput"),
+    addQuick: document.getElementById("addQuick"),
+    btnAdd: document.getElementById("btnAdd"),
+    btnToggleDone: document.getElementById("btnToggleDone"),
+    btnDelete: document.getElementById("btnDelete"),
+    btnClearDone: document.getElementById("btnClearDone"),
+    btnExport: document.getElementById("btnExport"),
+    btnImport: document.getElementById("btnImport"),
+    importFile: document.getElementById("importFile"),
+    taskList: document.getElementById("taskList"),
+    statusText: document.getElementById("statusText")
+  };
+
+  let tasks = []; // {id, text, done}
+
+  // Utilities
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+
+  function save() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(tasks));
+      updateStatus("Saved");
+      setTimeout(()=> updateStatus(), 800);
+    } catch(e) {
+      console.error("Save failed", e);
+      updateStatus("Save error");
+    }
+  }
+
+  function load() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      tasks = raw ? JSON.parse(raw) : [];
+    } catch(e) {
+      tasks = [];
+    }
+  }
+
+  function updateStatus(extra) {
+    const total = tasks.length;
+    const done = tasks.filter(t => t.done).length;
+    refs.statusText.textContent = `Tasks: ${total} | Done: ${done}` + (extra ? ` | ${extra}` : "");
+  }
+
+  function render() {
+    refs.taskList.innerHTML = "";
+    tasks.forEach((t, idx) => {
+      const row = document.createElement("div");
+      row.className = "task" + (t.done ? " done" : "");
+      row.setAttribute("data-id", t.id);
+      row.setAttribute("role","listitem");
+
+      // Click to toggle selection
+      row.addEventListener("click", (e) => {
+        // avoid toggling selection when clicking the checkbox or delete button
+        if (e.target.tagName.toLowerCase() === "input" || e.target.tagName.toLowerCase() === "button") return;
+        row.classList.toggle("selected");
+      });
+
+      // Checkbox
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!t.done;
+      cb.addEventListener("change", (ev) => {
+        t.done = cb.checked;
+        if (t.done) row.classList.add("done");
+        else row.classList.remove("done");
+        save();
+        render(); // re-render to update status
+      });
+
+      // Text
+      const text = document.createElement("div");
+      text.className = "text";
+      text.textContent = t.text;
+      text.title = t.text;
+
+      // meta (delete)
+      const meta = document.createElement("div");
+      meta.className = "meta";
+
+      const delBtn = document.createElement("button");
+      delBtn.className = "delete";
+      delBtn.textContent = "Delete";
+      delBtn.title = "Delete this task";
+      delBtn.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        tasks = tasks.filter(x => x.id !== t.id);
+        save();
+        render();
+      });
+
+      meta.appendChild(delBtn);
+
+      row.appendChild(cb);
+      row.appendChild(text);
+      row.appendChild(meta);
+
+      refs.taskList.appendChild(row);
+    });
+    updateStatus();
+  }
+
+  // Actions
+  function addTask(fromInput = true) {
+    const raw = refs.taskInput.value.trim();
+    if (!raw) return;
+    tasks.push({ id: uid(), text: raw, done: false });
+    refs.taskInput.value = "";
+    save();
+    render();
+    refs.taskInput.focus();
+  }
+
+  function getSelectedIds() {
+    return Array.from(refs.taskList.querySelectorAll(".task.selected")).map(el => el.getAttribute("data-id"));
+  }
+
+  function toggleDoneSelected() {
+    const ids = getSelectedIds();
+    if (!ids.length) return;
+    tasks.forEach(t => {
+      if (ids.includes(t.id)) t.done = !t.done;
+    });
+    save();
+    render();
+  }
+
+  function deleteSelected() {
+    const ids = getSelectedIds();
+    if (!ids.length) return;
+    tasks = tasks.filter(t => !ids.includes(t.id));
+    save();
+    render();
+  }
+
+  function clearDone() {
+    tasks = tasks.filter(t => !t.done);
+    save();
+    render();
+  }
+
+  function exportJSON() {
+    const data = JSON.stringify(tasks, null, 2);
+    const blob = new Blob([data], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "todo_export.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  function importJSONFile(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const imported = JSON.parse(e.target.result);
+        if (!Array.isArray(imported)) throw new Error("Invalid file");
+        // normalize: ensure id/text/done exist
+        const normalized = imported.map(it => ({
+          id: it.id || uid(),
+          text: String(it.text || ""),
+          done: !!it.done
+        })).filter(it => it.text.trim());
+        tasks = normalized;
+        save();
+        render();
+      } catch(err) {
+        alert("Import failed: invalid JSON file.");
+      }
+    };
+    reader.readAsText(file);
+  }
+
+  // Wire up UI
+  refs.addQuick.addEventListener("click", addTask);
+  refs.btnAdd.addEventListener("click", addTask);
+  refs.btnToggleDone.addEventListener("click", toggleDoneSelected);
+  refs.btnDelete.addEventListener("click", deleteSelected);
+  refs.btnClearDone.addEventListener("click", clearDone);
+  refs.btnExport.addEventListener("click", exportJSON);
+  refs.btnImport.addEventListener("click", () => refs.importFile.click());
+  refs.importFile.addEventListener("change", (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) importJSONFile(f);
+    refs.importFile.value = "";
+  });
+
+  // Keyboard shortcuts
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && document.activeElement === refs.taskInput) {
+      e.preventDefault();
+      addTask();
+    }
+    if (e.key === "Delete") {
+      // if focused in input, do nothing
+      if (document.activeElement === refs.taskInput) return;
+      deleteSelected();
+    }
+    if ((e.ctrlKey || e.metaKey) && (e.key === "d" || e.key === "D")) {
+      e.preventDefault();
+      toggleDoneSelected();
+    }
+  });
+
+  // initialize
+  load();
+  render();
+
+  // expose save for dev console
+  window.todoApp = { save, load, render, tasks };
+})();
+</script>
+</body>
+</html>
